@@ -1,0 +1,54 @@
+name: Build Dylib
+
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    # Intel runner avoids the long arm64 macOS runner queue; the produced dylib
+    # still contains both arm64 and arm64e slices.
+    runs-on: macos-15-intel
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Show Xcode and SDK
+        run: |
+          xcodebuild -version
+          xcrun --sdk iphoneos --show-sdk-path
+
+      - name: Build AdStructureAnalyzer.dylib
+        run: bash scripts/build.sh
+
+      - name: Inspect artifact
+        run: |
+          ls -l dist
+          file dist/AdStructureAnalyzer.dylib dist/AdStructureAnalyzer-arm64.dylib
+          lipo -info dist/AdStructureAnalyzer.dylib
+          lipo -info dist/AdStructureAnalyzer-arm64.dylib
+          otool -L dist/AdStructureAnalyzer.dylib
+
+      - name: Upload dylib artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: AdStructureAnalyzer-dylib
+          path: |
+            dist/AdStructureAnalyzer.dylib
+            dist/AdStructureAnalyzer-arm64.dylib
+          if-no-files-found: error
+
+      - name: Attach dylib to GitHub Release (tags only)
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: |
+            dist/AdStructureAnalyzer.dylib
+            dist/AdStructureAnalyzer-arm64.dylib
+          generate_release_notes: true
