@@ -3,6 +3,10 @@
 #import "ASALogger.h"
 
 @interface ASAConfig ()
+@property (nonatomic, copy, readwrite) NSString *dataDir;
+@property (nonatomic, copy, readwrite) NSString *configPath;
+@property (nonatomic, copy, readwrite) NSString *reportsDir;
+@property (nonatomic, copy, readwrite) NSString *logsDir;
 @property (nonatomic, strong) NSMutableDictionary *defaults;
 @property (nonatomic, strong) NSMutableDictionary *values;
 @end
