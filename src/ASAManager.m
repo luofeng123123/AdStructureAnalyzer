@@ -3,6 +3,7 @@
 #import "ASAConfig.h"
 #import "ASASnapshot.h"
 #import "ASANetwork.h"
+#import "ASARuleGenerator.h"
 #import "ASALogger.h"
 #import "ASAUtil.h"
 #import <UIKit/UIKit.h>
@@ -56,7 +57,7 @@ static NSString *const kASAPendingSummaryFile = @"pending-summary.txt";
 
     NSDictionary *info = [[NSBundle mainBundle] infoDictionary] ?: @{};
     NSString *bundleId = info[@"CFBundleIdentifier"] ?: @"?";
-    ASALogI(@"AdStructureAnalyzer v0.1.0 starting: bundle=%@ name=%@ version=%@ build=%@",
+    ASALogI(@"AdStructureAnalyzer v0.2.0 starting: bundle=%@ name=%@ version=%@ build=%@",
             bundleId, info[@"CFBundleName"] ?: @"?",
             info[@"CFBundleShortVersionString"] ?: @"?", info[@"CFBundleVersion"] ?: @"?");
     if (![self.config boolForKey:@"enabled"]) {
@@ -296,6 +297,11 @@ static NSString *const kASAPendingSummaryFile = @"pending-summary.txt";
                 NSDictionary *attrs = [[NSFileManager defaultManager] attributesOfItemAtPath:path error:nil];
                 bytes = [attrs[NSFileSize] unsignedLongLongValue];
             }
+            // Also derive Loon / Quantumult X ad-domain rules from every capture that has network data.
+            NSDictionary *ruleResult = nil;
+            if ([capture[@"network"] isKindOfClass:[NSDictionary class]]) {
+                ruleResult = [ASARuleGenerator generateFilesForCapture:capture config:config];
+            }
             dispatch_async(dispatch_get_main_queue(), ^{
                 ASAManager *strongSelf = weakSelf;
                 if (!strongSelf) {
@@ -311,6 +317,13 @@ static NSString *const kASAPendingSummaryFile = @"pending-summary.txt";
                     ASALogE(@"[report] save failed (trigger=%@)", trig);
                     if (toast) {
                         [strongSelf.overlay showToast:@"报告保存失败，请查看日志"];
+                    }
+                }
+                if (ruleResult) {
+                    ASALogI(@"%@", [ASARuleGenerator summaryLineForResult:ruleResult]);
+                    NSDictionary *classification = [ruleResult[@"classification"] isKindOfClass:[NSDictionary class]] ? ruleResult[@"classification"] : @{};
+                    for (NSString *ruleLine in [ASARuleGenerator ruleLogLinesForClassification:classification]) {
+                        ASALogI(@"%@", ruleLine);
                     }
                 }
             });
@@ -428,6 +441,80 @@ static NSString *const kASAPendingSummaryFile = @"pending-summary.txt";
 
 - (void)overlayDidCancelPick:(ASAOverlay *)overlay {
     // Already logged by the overlay when the user tapped cancel.
+}
+
+- (void)overlayDidRequestGenerateAdRules:(ASAOverlay *)overlay {
+    if (![NSThread isMainThread]) {
+        dispatch_async(dispatch_get_main_queue(), ^{
+            [self overlayDidRequestGenerateAdRules:overlay];
+        });
+        return;
+    }
+    if (!self.started) {
+        return;
+    }
+    if (self.analyzing) {
+        [overlay showToast:@"上一次分析仍在进行，请稍候"];
+        return;
+    }
+    self.analyzing = YES;
+    ASALogI(@"menu action: generate ad-domain rules (Loon / Quantumult X)");
+    [overlay showToast:@"正在生成广告域名规则…" duration:3.0];
+    NSDictionary *capture = [ASASnapshot captureWithConfig:self.config options:@{
+        @"includeTrees": @NO,
+        @"includeSDK": @YES,
+        @"includeNetwork": @YES,
+        @"trigger": @"rules"
+    }];
+    self.analyzing = NO;
+    NSDictionary *sdk = [capture[@"sdk"] isKindOfClass:[NSDictionary class]] ? capture[@"sdk"] : nil;
+    if (sdk) {
+        ASALogI(@"rules capture: sdkImages=%ld sdkClasses=%@", (long)[sdk[@"images"] count], sdk[@"classMatchTotal"] ?: @0);
+    }
+
+    ASAConfig *config = self.config;
+    __weak typeof(self) weakSelf = self;
+    dispatch_async(dispatch_get_global_queue(QOS_CLASS_UTILITY, 0), ^{
+        @autoreleasepool {
+            NSDictionary *ruleResult = [ASARuleGenerator generateFilesForCapture:capture config:config];
+            dispatch_async(dispatch_get_main_queue(), ^{
+                ASAManager *strongSelf = weakSelf;
+                if (!strongSelf) {
+                    return;
+                }
+                NSString *loonPath = ruleResult[@"loonPath"];
+                NSString *quanxPath = ruleResult[@"quanxPath"];
+                if (loonPath.length == 0 && quanxPath.length == 0) {
+                    ASALogE(@"[rules] generation failed (no files written)");
+                    [strongSelf.overlay showToast:@"规则生成失败：没有网络记录，请确认 captureNetwork 已开启并重启 App 后重试"];
+                    return;
+                }
+                ASALogI(@"%@", [ASARuleGenerator summaryLineForResult:ruleResult]);
+                NSDictionary *classification = [ruleResult[@"classification"] isKindOfClass:[NSDictionary class]]
+                    ? ruleResult[@"classification"] : @{};
+                for (NSString *line in [ASARuleGenerator ruleLogLinesForClassification:classification]) {
+                    ASALogI(@"%@", line);
+                }
+                [strongSelf.overlay showToast:[NSString stringWithFormat:@"规则已生成：广告域 %ld + SDK上报域 %ld",
+                                               (long)[ruleResult[@"adCount"] integerValue],
+                                               (long)[ruleResult[@"adTrackCount"] integerValue]] duration:2.6];
+                NSMutableArray<NSString *> *files = [NSMutableArray array];
+                if (loonPath.length > 0) {
+                    [files addObject:loonPath];
+                }
+                if (quanxPath.length > 0) {
+                    [files addObject:quanxPath];
+                }
+                dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.6 * NSEC_PER_SEC)),
+                               dispatch_get_main_queue(), ^{
+                    ASAManager *s = weakSelf;
+                    if (s) {
+                        [s.overlay presentShareWithFilePaths:files];
+                    }
+                });
+            });
+        }
+    });
 }
 
 @end

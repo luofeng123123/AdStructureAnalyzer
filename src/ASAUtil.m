@@ -88,7 +88,7 @@ BOOL ASAIdentifierMatchesKeyword(NSString *identifier, NSString *keyword) {
             if ([joined isEqualToString:keywordCompact]) {
                 return YES;
             }
-            if (len == 1 && keywordCompact.length >= 3 && [tokens[i] hasPrefix:keywordCompact]) {
+            if (len == 1 && keywordCompact.length >= 5 && [tokens[i] hasPrefix:keywordCompact]) {
                 return YES;
             }
         }

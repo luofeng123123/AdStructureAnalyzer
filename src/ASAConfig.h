@@ -8,6 +8,8 @@
 @property (nonatomic, copy, readonly) NSString *configPath;
 @property (nonatomic, copy, readonly) NSString *reportsDir;
 @property (nonatomic, copy, readonly) NSString *logsDir;
+/// Auto-generated Loon / Quantumult X rule files (one sub directory under dataDir).
+@property (nonatomic, copy, readonly) NSString *rulesDir;
 
 - (void)loadIfNeeded;
 - (void)saveConfig;

@@ -461,7 +461,7 @@ static const CGFloat kASABallSize = 46.0;
     BOOL autoCapture = [self.config boolForKey:@"autoCapture"];
     NSString *autoTitle = autoCapture ? @"自动捕获：开（点按关闭）" : @"自动捕获：关（点按开启）";
 
-    UIAlertController *sheet = [UIAlertController alertControllerWithTitle:@"广告结构分析器 v0.1.0"
+    UIAlertController *sheet = [UIAlertController alertControllerWithTitle:@"广告结构分析器 v0.2.0"
                                                                    message:@"只读分析：不点击、不隐藏任何界面"
                                                             preferredStyle:UIAlertControllerStyleActionSheet];
     __weak typeof(self) weakSelf = self;
@@ -520,6 +520,16 @@ static const CGFloat kASABallSize = 46.0;
             id<ASAOverlayDelegate> d = strongSelf.delegate;
             if ([d respondsToSelector:@selector(overlayDidRequestShareLatestReport:)]) {
                 [d overlayDidRequestShareLatestReport:strongSelf];
+            }
+        }];
+    }]];
+    [sheet addAction:[UIAlertAction actionWithTitle:@"生成广告域名规则并分享（Loon / 圈X）"
+                                              style:UIAlertActionStyleDefault
+                                            handler:^(UIAlertAction *action) {
+        [weakSelf finishMenuWithLog:@"generate ad-domain rules" block:^(ASAOverlay *strongSelf) {
+            id<ASAOverlayDelegate> d = strongSelf.delegate;
+            if ([d respondsToSelector:@selector(overlayDidRequestGenerateAdRules:)]) {
+                [d overlayDidRequestGenerateAdRules:strongSelf];
             }
         }];
     }]];

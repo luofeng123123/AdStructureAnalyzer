@@ -11,6 +11,8 @@
 - (void)overlayDidRequestSDKNetworkAnalysis:(ASAOverlay *)overlay;
 /// Menu: "分享最近报告"
 - (void)overlayDidRequestShareLatestReport:(ASAOverlay *)overlay;
+/// Menu: "生成广告域名规则并分享（Loon / 圈X）"
+- (void)overlayDidRequestGenerateAdRules:(ASAOverlay *)overlay;
 /// Picker mode: user tapped a screen point. The picker window is already closed and the
 /// previous key window restored when this is called.
 - (void)overlay:(ASAOverlay *)overlay didPickAtScreenPoint:(CGPoint)screenPoint;

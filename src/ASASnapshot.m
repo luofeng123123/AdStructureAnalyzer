@@ -38,6 +38,15 @@ static NSString *ASAClassName(id object) {
     return NSStringFromClass([object class]) ?: @"";
 }
 
+static BOOL ASAPathIsSystemImage(const char *path) {
+    if (!path || !path[0]) {
+        return NO;
+    }
+    return strncmp(path, "/System/", 8) == 0
+        || strncmp(path, "/usr/lib/", 9) == 0
+        || strncmp(path, "/private/preboot/", 17) == 0;
+}
+
 static NSArray<NSString *> *ASALowercasedStrings(NSArray *array) {
     NSMutableArray<NSString *> *out = [NSMutableArray array];
     for (id item in array) {
@@ -169,6 +178,10 @@ static NSDictionary *ASASDKInfo(ASAConfig *config) {
         if (path.length == 0) {
             continue;
         }
+        // System frameworks (CoreImage, ImageIO, AVFoundation...) are not ad SDKs.
+        if ([path hasPrefix:@"/System/"] || [path hasPrefix:@"/usr/lib/"] || [path hasPrefix:@"/private/preboot/"]) {
+            continue;
+        }
         NSString *base = path.lastPathComponent;
         if (base.length == 0 || [seenImages containsObject:base]) {
             continue;
@@ -213,6 +226,12 @@ static NSDictionary *ASASDKInfo(ASAConfig *config) {
             for (unsigned int i = 0; i < classCount; i++) {
                 const char *cname = class_getName(classes[i]);
                 if (!cname || !cname[0]) {
+                    continue;
+                }
+                // Only app-embedded / third-party classes are interesting; skip UIKit / system classes
+                // such as AVPlayerInterstitialEventController or AATrustedContacts*SplashScreenModel.
+                const char *imagePath = class_getImageName(classes[i]);
+                if (imagePath && ASAPathIsSystemImage(imagePath)) {
                     continue;
                 }
                 BOOL maybe = NO;
@@ -742,7 +761,7 @@ static NSDictionary *ASADeviceInfo(void) {
     NSMutableDictionary *root = [NSMutableDictionary dictionary];
     root[@"schema"] = @1;
     root[@"tool"] = @"AdStructureAnalyzer";
-    root[@"version"] = @"0.1.0";
+    root[@"version"] = @"0.2.0";
     root[@"capturedAt"] = ASAISO8601String([NSDate date]);
     root[@"trigger"] = trigger;
     root[@"app"] = ASAAppInfo();

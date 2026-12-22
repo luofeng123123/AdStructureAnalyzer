@@ -72,6 +72,7 @@ bash scripts/build.sh
 | 点选界面元素（只读） | 全屏半透明拾取层：点哪就记录哪里的命中视图及祖先链，写 `reports/pick-<时间戳>.json`；右上角“取消”退出 |
 | 查看日志 | 应用内查看当天日志最近 400 行 |
 | 分享最近报告 | 系统分享面板导出最近一份 `structure-*.json`（可隔空投送 / 存文件） |
+| 生成广告域名规则并分享（Loon / 圈X） | 现抓一次 SDK + 网络快照，自动分类广告域名并写出 Loon / Quantumult X 可直接粘贴的规则片段，随后弹出分享面板 |
 | 清除本 App 分析日志 | 删除 `logs/` 下所有 `.log` 与 `.log.old` |
 | 取消 | 关闭菜单并恢复原来的 key window |
 
@@ -84,11 +85,15 @@ Documents/AdStructureAnalyzer/
 ├── reports/
 │   ├── structure-20261222-114512-123.json
 │   └── pick-20261222-114530-456.json
+├── rules/                          # 每次带网络数据的报告自动生成
+│   ├── loon-com.welove520.welove-20261222-130512-123.conf
+│   ├── quanx-com.welove520.welove-20261222-130512-123.conf
+│   └── domains-com.welove520.welove-20261222-130512-123.json
 └── logs/
     └── 2026-12-22.log              # 2 MB 轮转为 .log.old
 ```
 
-用 Filza / TrollFools 的“文件”入口 / `ios file provider` 等方式取出；或在插件内用“分享最近报告”直接导出。
+用 Filza / TrollFools 的“文件”入口 / `ios file provider` 等方式取出；或在插件内用“分享最近报告”/“生成广告域名规则并分享”直接导出。
 
 ---
 
@@ -99,7 +104,7 @@ Documents/AdStructureAnalyzer/
 | 字段 | 说明 |
 | --- | --- |
 | `schema` | 固定 `1` |
-| `tool` / `version` | `"AdStructureAnalyzer"` / `"0.1.0"` |
+| `tool` / `version` | `"AdStructureAnalyzer"` / `"0.2.0"` |
 | `capturedAt` | ISO-8601（含小数秒） |
 | `trigger` | `auto` / `manual` / `manual-sdk-network` |
 | `app` | `bundleId, name, version, build` |
@@ -190,8 +195,8 @@ isAdLike = hasAdClass
 | 字段 | 说明 |
 | --- | --- |
 | `keywords` | 当前生效的 `sdkKeywords` |
-| `images[]` | 已加载镜像（`_dyld_image_count/_dyld_get_image_name`）中，**文件名或父目录名**（如 `Frameworks/GDTMobSDK.framework` 的 `GDTMobSDK`）按词边界命中关键词的项：`{image, keywords}`，最多 80 条 |
-| `classes[]` | 运行时所有类（`objc_copyClassList`）中按词边界命中关键词的类名（先用关键词拼接串做粗筛，再精筛），最多 300 条，按字母排序 |
+| `images[]` | 已加载镜像（`_dyld_image_count/_dyld_get_image_name`）中，**文件名或父目录名**（如 `Frameworks/GDTMobSDK.framework` 的 `GDTMobSDK`）按词边界命中关键词的项：`{image, keywords}`，最多 80 条；`/System/`、`/usr/lib/` 系统库（CoreImage、vImage、ImageIO…）不参与匹配 |
+| `classes[]` | 运行时所有类（`objc_copyClassList`）中按词边界命中关键词的类名（先用关键词拼接串做粗筛，再精筛；`class_getImageName` 属于系统库的类直接跳过），最多 300 条，按字母排序 |
 | `classMatchTotal` | 实际命中总数（截断前） |
 
 类名结果缓存 20 秒 / 关键词变化即失效，避免每次抓取都全量扫描运行时类表。
@@ -220,6 +225,51 @@ isAdLike = hasAdClass
 
 窗口挑选顺序：可见的非系统/非自身窗口按 `windowLevel` 降序，同层取 `UIApplication.windows` 中靠后的，逐个 `hitTest` 直到命中。
 
+### 5.6 自动生成的规则文件 `rules/`
+
+每次采集只要 `network` 段存在（`captureNetwork=true` 且有请求记录），后台自动落盘三份文件：
+
+- `loon-<bundleId>-<时间戳>.conf`：Loon `[Rule]` 片段，可直接粘贴
+- `quanx-<bundleId>-<时间戳>.conf`：Quantumult X `[filter_local]` 片段
+- `domains-<bundleId>-<时间戳>.json`：分类明细（每个域名的分组、规则类型、次数、理由、样例路径），供核对/改规则
+
+分类只看证据，不针对具体 App 写死：
+
+| 分组 | 判定（按优先级） | 输出 |
+| --- | --- | --- |
+| `ad` | 1) 命中内置广告平台域名表（穿山甲 `pangolin-sdk-toutiao*.com` / `pglstatp-toutiao.com`、优量汇 `gdt.qq.com` / `gdtimg.com` / `ugdtimg.com`、快手精确域 `open.e.kuaishou.com` / `gdfp.gifshow.com`、Sigmob、Mintegral、AppLovin、Unity Ads、Vungle、InMobi、Chartboost、Tapjoy、Fyber、StartApp、AdColony、百度联盟、AdMob 等） | 平台自有域名输出 `DOMAIN-SUFFIX`（整域拦截）；共享平台子域输出精确 `DOMAIN` |
+| `ad` | 2) 请求路径命中广告端点：`get_ads`、`/api/ad/`、`ad/union`、`mediation/exchange`、`material/check`、`ad-pattern`、`ads_svp_`、`gdt_mview`、`/splash`、`/interstitial`、`/rewarded`、`/creative` 等 | 未知平台只给精确 `DOMAIN`（不擅自扩成后缀，避免误伤） |
+| `ad` | 3) 主机名标签含广告 token：`ad/ads/adx/adserver/advert/pangle/pangolin/gdt/gdtimg/ugdtimg/pglstatp/sigmob/mintegral/applovin/...` | 精确 `DOMAIN` |
+| `adTrack` | 广告 SDK 的上报/配置域（如 `sdk.e.qq.com`、`dp3.qq.com`） | 单列在「可选」注释下输出，可整段注释 |
+| `tracking` | 普通统计/日志域：路径 `app_log`、`log_settings`、`/log`、`/event`、`/report`、`/stats`、`/monitor`、`/collect`，主机 token `log/mta/apm/toblog/tracer/...` | **不生成规则**，以 `#` 注释列出 |
+| `other` | 其余（App 自身接口等） | 仅注释列出 |
+
+同一规则域名自动合并计数与理由；文件头写明 App、生成时间与粘贴位置说明。
+
+**用法**
+
+1. 在目标 App 里让广告真实加载一次（开屏/插屏弹出时最佳，或正常用几分钟积累请求），点「析」→「生成广告域名规则并分享（Loon / 圈X）」；
+2. 分享到微信/文件/隔空投送，把 `.conf` 发到电脑或手机直接打开；
+3. Loon：配置 → 当前配置 → 编辑 → 把 `DOMAIN...REJECT` 行粘到 `[Rule]` 段（`FINAL` 之前）→ 保存 → 关开 VPN → 杀掉目标 App 重开；
+4. Quantumult X：设置 → 配置文件 → 编辑 → 把 `host-suffix / host` 行粘到 `[filter_local]` 段靠前位置 → 保存 → 重连 VPN → 杀掉目标 App 重开；
+5. 规则基于本次观察到的域名：某广告平台这次没发请求就不会出现，多抓几次或手工补充；`domains-*.json` 的 `reasons` 与样例行可帮你判断加减。
+
+微爱（`com.welove520.welove` 6.4.7）实测过一次：分类得到 8 条 `ad` + 2 条 `adTrack`，拦截后开屏/视频广告消失：
+
+```
+DOMAIN-SUFFIX,pangolin-sdk-toutiao.com,REJECT
+DOMAIN-SUFFIX,ugdtimg.com,REJECT
+DOMAIN-SUFFIX,pangolin-sdk-toutiao-b.com,REJECT
+DOMAIN-SUFFIX,pangolin-sdk-toutiao1.com,REJECT
+DOMAIN-SUFFIX,gdt.qq.com,REJECT
+DOMAIN-SUFFIX,pglstatp-toutiao.com,REJECT
+DOMAIN,gdfp.gifshow.com,REJECT
+DOMAIN,open.e.kuaishou.com,REJECT
+# adTrack（可选）
+DOMAIN,sdk.e.qq.com,REJECT
+DOMAIN,dp3.qq.com,REJECT
+```
+
 ---
 
 ## 6. 词边界匹配（为什么不误伤地图大头针）
@@ -237,7 +287,7 @@ isAdLike = hasAdClass
 
 1. 关键词同样切词并拼接成 `compact`；
 2. 标识符的 **连续 1–4 个 token** 拼接后与 `compact` 相等 → 命中（`GDTAdView` 的 `ad+view` = `adview` → 命中）；
-3. 或关键词只有一个 token 且长度 ≥ 3，且标识符的某个 token 以它开头 → 命中（`splash` 命中 `SplashScreen`，`admanager` 不会命中 `ThreadManager`）；
+3. 或关键词只有一个 token 且长度 ≥ 5，且标识符的某个 token 以它开头 → 命中（`splash` 命中 `SplashScreen`，`advert` 命中 `Advertisement`；长度 3–4 的关键词如 `ima`、`gdt` 只做整 token 相等匹配，不再把 `UIImageView` 误判为 `ima`）；
 4. 裸子串不再参与判定。
 
 插件启动日志会写一行自检，直接可在日志里核对：
@@ -308,20 +358,23 @@ App 启动 / 回到前台 / 非自身窗口变为可见
 
 | 关键字 | 含义 |
 | --- | --- |
-| `AdStructureAnalyzer v0.1.0 starting: bundle=...` | 启动，带宿主 App 包名/版本 |
+| `AdStructureAnalyzer v0.2.0 starting: bundle=...` | 启动，带宿主 App 包名/版本 |
 | `selftest keyword-boundary: ...` | 词边界匹配自检 |
 | `network capture enabled` / `disabled` | 网络记录状态 |
 | `network hooks installed ...` | 已完成 NSURLSession / NSURLConnection swizzle |
 | `net: new host=... src=... path=...` | 首次出现的请求域名（DEBUG 级） |
 | `overlay installed: ball=shown level=3010` | 悬浮球窗口已创建及层级 |
 | `overlay level raised to ...` | 悬浮球层级被动态抬高以盖住新出现的广告窗口 |
-| `menu action: full analysis` 等 | 菜单操作（full analysis / sdk+network analysis / toggle autoCapture / pick element / show logs / share latest report / clear logs） |
+| `menu action: full analysis` 等 | 菜单操作（full analysis / sdk+network analysis / toggle autoCapture / pick element / show logs / share latest report / generate ad-domain rules / clear logs） |
 | `autoCapture set to 1` | 自动捕获已切换 |
 | `[auto] ad-like window detected (reason=... ) — capturing full report; sig=...` | 自动探查命中并开始全量抓取 |
 | `[summary] trigger=... windows=N(app=.. system=..) adLikes=.. nodesVisited=.. sdkImages=..[...] sdkClasses=.. hosts=.. requests=..` | 每次分析的摘要头 |
 | `window[i] 类名 level=.. adLike=.. signals{adClass=..[kw@类名] cta=.. mark=.. skip=.. countdown=..} vc=root->presented focus=.. nodes=.. hints=[类 "文本" score=.. \| ...]` | 每个非系统窗口一行（hints 最多 3 条） |
 | `[analysis] trigger=.. trees=.. sdk=.. network=.. windows=.. elapsedMs=..` | 采集耗时 |
 | `[report] saved path=... bytes=...` | 报告写入成功（含绝对路径与字节数） |
+| `rules capture: sdkImages=.. sdkClasses=..` | 手动生成规则前的 SDK 线索快照 |
+| `[rules] ad=N adTrack=M tracking=K other=O loon=... quanx=...` | 规则文件已生成（每次带网络数据的报告自动生成，或菜单手动生成） |
+| `[rules] DOMAIN-SUFFIX,域名 xN reasons=...` | 单条规则的命中次数与依据（`known-ad-domain` / `ad-path` / `ad-host-token` / `known-ad-host` 等） |
 | `[pick] point=(x,y) window=.. hit=.. vc=.. text=".."` / `[pick] chain(hit->window, N): A <- B <- C` | 点选结果 |
 | `[pick] saved path=...` | 点选记录写入成功 |
 | `picker shown: ...` / `picker picked point=...` / `picker cancelled` | 拾取层状态 |
@@ -338,6 +391,7 @@ App 启动 / 回到前台 / 非自身窗口变为可见
 | `ASAManager.{h,m}` | 生命周期、通知监听、自动探查与去重、手动分析、点选处理、分享定位、pending summary |
 | `ASAOverlay.{h,m}` | 悬浮球“析”（可拖动、位置记忆、动态置顶、穿透式窗口）、ActionSheet 菜单、Toast、只读拾取层、日志查看器、分享面板 |
 | `ASASnapshot.{h,m}` | 只读采集引擎：窗口清单、BFS 节点树、广告层启发式、`skipHints` 评分、SDK 清单、报告/点选落盘、`pickInfoAtScreenPoint:` |
+| `ASARuleGenerator.{h,m}` | 广告域名分类器 + 规则渲染：广告平台域名表/精确表、广告端点路径正则、主机 token、统计域排除；生成 Loon / Quantumult X 规则片段与 `domains-*.json` |
 | `ASANetwork.{h,m}` | 可选的 NSURLSession / NSURLConnection 记录器（host/path 环形缓冲 300 条、新 host 日志） |
 | `ASAConfig.{h,m}` | `config.json` 读写与默认值 |
 | `ASALogger.{h,m}` | 串行队列日志（NSLog + os_log + 文件，2 MB 轮转） |
@@ -349,7 +403,8 @@ App 启动 / 回到前台 / 非自身窗口变为可见
 
 ## 11. 限制与注意事项
 
-- **只读**：它不会让广告消失，也不会改变 App 行为；广告是否被拦截是另一个插件/另一套方案的事。
+- **只读**：它不会让广告消失；它只写出 Loon / 圈X 的域名拦截规则，由你确认后自行配置到代理 App 里（真正让广告消失的是代理规则，不是本插件）。
+- **自动规则只覆盖抓到的域名**：规则生成基于本次会话实际出现过的请求；没有拉起的广告平台不会出现在规则里。`tracking/other` 分组默认不生成拦截行，未知平台的广告域名先用精确 `DOMAIN`，确认后可自行改为后缀规则。
 - **网络覆盖有限**：只看到进程内 `NSURLSession` / `NSURLConnection`；WKWebView、Socket、C++ 私有网络库、系统守护进程流量都看不到。仅记录 host 与 path，已去掉 query，不记录明文参数。
 - **类名启发式会漏也会误**：自研广告位通常不叫 `AdView`，会被归为“非广告层”，但只要有强 CTA / 倒计时 / 高层级窗口仍可能被判为 `isAdLike`；`sdkKeywords` 可自行增补。
 - **`skipHints` 只是候选**：它复用 AdAutoClicker 的评分直觉（文本+倒计时+高层级+小按钮+角落-整屏），分值高低不代表一定能关掉广告。

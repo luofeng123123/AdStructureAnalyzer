@@ -7,6 +7,7 @@
 @property (nonatomic, copy, readwrite) NSString *configPath;
 @property (nonatomic, copy, readwrite) NSString *reportsDir;
 @property (nonatomic, copy, readwrite) NSString *logsDir;
+@property (nonatomic, copy, readwrite) NSString *rulesDir;
 @property (nonatomic, strong) NSMutableDictionary *defaults;
 @property (nonatomic, strong) NSMutableDictionary *values;
 @end
@@ -22,12 +23,14 @@
         instance.configPath = [instance.dataDir stringByAppendingPathComponent:@"config.json"];
         instance.reportsDir = [instance.dataDir stringByAppendingPathComponent:@"reports"];
         instance.logsDir = [instance.dataDir stringByAppendingPathComponent:@"logs"];
+        instance.rulesDir = [instance.dataDir stringByAppendingPathComponent:@"rules"];
         instance.defaults = [[[self class] defaultValues] mutableCopy];
         instance.values = [instance.defaults mutableCopy];
         NSFileManager *fm = [NSFileManager defaultManager];
         [fm createDirectoryAtPath:instance.dataDir withIntermediateDirectories:YES attributes:nil error:nil];
         [fm createDirectoryAtPath:instance.reportsDir withIntermediateDirectories:YES attributes:nil error:nil];
         [fm createDirectoryAtPath:instance.logsDir withIntermediateDirectories:YES attributes:nil error:nil];
+        [fm createDirectoryAtPath:instance.rulesDir withIntermediateDirectories:YES attributes:nil error:nil];
     });
     return instance;
 }
